@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PCD Viewer</title>
+  <meta name="description" content="クライアント完結の .pcd.bin 点群ビューア" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <!-- 上部のコントロールバー -->
+  <header id="bar">
+    <div class="brand">
+      <span class="title">PCD Viewer</span>
+    </div>
+
+    <div class="controls">
+      <label class="btn" id="openBtn" for="file" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M5 20h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7l-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2Z"
+                fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+        <span>ファイルを開く</span>
+      </label>
+      <input id="file" type="file" accept=".bin,.pcd,application/octet-stream" hidden />
+
+      <div class="group" id="colorGroup" data-hint="色付け" hidden>
+        <select id="colorMode" aria-label="色付けモード">
+          <option value="0">高さ</option>
+          <option value="2">距離</option>
+          <option value="1">強度</option>
+          <option value="3">単色</option>
+        </select>
+      </div>
+
+      <div class="seg" id="sizeSeg" role="group" aria-label="点サイズ" hidden>
+        <button type="button" class="seg-btn" data-size="0.1" title="小" aria-label="点サイズ: 小">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="1.9" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="seg-btn active" data-size="0.3" title="中" aria-label="点サイズ: 中">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3.6" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="seg-btn" data-size="0.8" title="大" aria-label="点サイズ: 大">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="5.6" fill="currentColor"/></svg>
+        </button>
+      </div>
+
+      <div class="meta" id="meta" hidden></div>
+    </div>
+  </header>
+
+  <!-- 空の状態 / ドロップ案内 -->
+  <div id="drop" class="overlay">
+    <div class="drop-card" id="dropCard" role="button" tabindex="0" aria-label="ファイルを選択 / ドラッグ &amp; ドロップ">
+      <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true">
+        <path d="M12 16V4m0 0 4 4m-4-4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"
+              stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor"
+              stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <p class="lead">クリックして <strong>.pcd.bin</strong> を選択</p>
+      <p class="sub">またはここにドラッグ &amp; ドロップ</p>
+    </div>
+  </div>
+
+  <!-- 読み込み中 -->
+  <div id="loading" class="overlay" hidden>
+    <div class="spinner"></div>
+    <p id="loadingText">読み込み中…</p>
+  </div>
+
+  <!-- エラー表示 -->
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- 操作ヒント -->
+  <footer id="hint" hidden>ドラッグ: 回転　·　ホイール: ズーム　·　右ドラッグ / Shift+ドラッグ: 平行移動　·　F: 全体表示</footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
