@@ -153,15 +153,6 @@ select#colorMode:focus { outline: none; }
   color: var(--accent);
 }
 
-.meta {
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  padding-left: 4px;
-  white-space: nowrap;
-}
-.meta b { color: var(--fg); font-weight: 600; }
-
 /* ---------- overlays ---------- */
 .overlay {
   position: fixed;
@@ -237,25 +228,6 @@ body.dragging .drop-card {
   backdrop-filter: blur(8px);
 }
 
-#hint {
-  position: fixed;
-  bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 11.5px;
-  color: var(--muted);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  padding: 7px 14px;
-  border-radius: 999px;
-  z-index: 6;
-  backdrop-filter: blur(6px);
-  white-space: nowrap;
-  user-select: none;
-}
-
 @media (max-width: 720px) {
   .brand .title { display: none; }
-  .meta { display: none; }
-  #hint { display: none !important; }
 }

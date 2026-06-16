@@ -479,11 +479,9 @@ const dropCard = document.getElementById('dropCard');
 const colorSel = document.getElementById('colorMode');
 const colorGroup = document.getElementById('colorGroup');
 const sizeSeg = document.getElementById('sizeSeg');
-const metaEl = document.getElementById('meta');
 const dropEl = document.getElementById('drop');
 const loadingEl = document.getElementById('loading');
 const loadingText = document.getElementById('loadingText');
-const hintEl = document.getElementById('hint');
 const toastEl = document.getElementById('toast');
 
 let hasCloud = false;
@@ -558,13 +556,11 @@ function fmtBytes(b) {
   if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
   return (b / 1024 / 1024).toFixed(1) + ' MB';
 }
-function fmtNum(n) { return n.toLocaleString('en-US'); }
 
 // ---------------------------------------------------------------------------
 // ファイル読み込み (ワーカーで解析)
 // ---------------------------------------------------------------------------
 const worker = new Worker('parser.worker.js');
-let pending = null;
 
 worker.onmessage = (e) => {
   const msg = e.data;
@@ -588,7 +584,6 @@ async function loadFile(file) {
     loadingEl.hidden = false;
     dropEl.hidden = true;
     const buffer = await file.arrayBuffer();
-    pending = { name: file.name, size: file.size };
     worker.postMessage({ buffer, name: file.name }, [buffer]);
   } catch (err) {
     loadingEl.hidden = true;
@@ -598,23 +593,16 @@ async function loadFile(file) {
 }
 
 function onParsed(msg) {
-  const { data, count, bounds: b, info } = msg;
+  const { data, count, bounds: b } = msg;
   bounds = b;
 
-  // 強度がほぼ一定なら強度モードは無意味なので、デフォルトは高さのまま。
   uploadPoints(data, count);
   buildGrid(b);
   frame(b);
   requestRender();
 
-  const name = pending ? pending.name : '';
-  metaEl.hidden = false;
-  metaEl.innerHTML =
-    `<b>${fmtNum(count)}</b> 点　·　${info ? info.format : ''}　·　${name}`;
-  hintEl.hidden = false;
-
   hasCloud = true;
-  setEmptyUI(false); // ボタン表示・ドロップ案内を隠す
+  setEmptyUI(false); // 操作を表示・ドロップ案内を隠す
 }
 
 // 起動時はファイル未選択。検証用ファイルがあっても自動表示はしない。
