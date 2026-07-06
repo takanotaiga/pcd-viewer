@@ -7,6 +7,7 @@
 // WebGL セットアップ
 // ---------------------------------------------------------------------------
 const canvas = document.getElementById('gl');
+const pointInfoEl = document.getElementById('pointInfo');
 const gl = canvas.getContext('webgl2', {
   antialias: true,
   alpha: false,
@@ -150,6 +151,7 @@ const lUni = {
 const pointVAO = gl.createVertexArray();
 const pointVBO = gl.createBuffer();
 let pointCount = 0;
+let pointData = null;
 
 const lineVAO = gl.createVertexArray();
 const lineVBO = gl.createBuffer();
@@ -157,6 +159,7 @@ let lineCount = 0;
 
 function uploadPoints(interleaved, count) {
   pointCount = count;
+  pointData = interleaved;
   gl.bindVertexArray(pointVAO);
   gl.bindBuffer(gl.ARRAY_BUFFER, pointVBO);
   gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.STATIC_DRAW);
@@ -290,6 +293,28 @@ function lookAt(out, eye, center, up) {
 
 const projM = new Float32Array(16);
 const viewM = new Float32Array(16);
+const pickM = new Float32Array(16);
+
+function multiplyMat4(out, a, b) {
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 4; row++) {
+      out[col * 4 + row] =
+        a[0 * 4 + row] * b[col * 4 + 0] +
+        a[1 * 4 + row] * b[col * 4 + 1] +
+        a[2 * 4 + row] * b[col * 4 + 2] +
+        a[3 * 4 + row] * b[col * 4 + 3];
+    }
+  }
+  return out;
+}
+
+function updateCameraMatrices() {
+  const aspect = canvas.width / canvas.height;
+  const near = Math.max(cam.distance * 0.002, cam.sceneRadius * 0.001, 0.01);
+  const far = cam.distance + cam.sceneRadius * 4 + 10;
+  perspective(projM, cam.fov, aspect, near, far);
+  lookAt(viewM, camEye(), cam.target, [0, 0, 1]);
+}
 
 // ---------------------------------------------------------------------------
 // レンダリング (オンデマンド)
@@ -370,12 +395,14 @@ function loop() {
 requestAnimationFrame(loop);
 
 // ---------------------------------------------------------------------------
-// 入力 (オービット / パン / ズーム, マウス & タッチ)
+// 入力 (オービット / パン / ズーム / 点検, マウス & タッチ)
 // ---------------------------------------------------------------------------
 const pointers = new Map();
-let mode = null; // 'rotate' | 'pan'
+let mode = null; // 'rotate' | 'pan' | 'inspect'
 let last = null;
 let pinchDist = 0;
+let inspectPointerId = null;
+const PICK_RADIUS_PX = 18;
 
 function basisVectors() {
   const eye = camEye();
@@ -409,13 +436,111 @@ function zoom(factor) {
   requestRender();
 }
 
+function fmtNum(v) {
+  const a = Math.abs(v);
+  if ((a >= 10000 || (a > 0 && a < 0.001))) return v.toExponential(3);
+  return v.toFixed(4);
+}
+
+function positionPointInfo(clientX, clientY) {
+  const pad = 12;
+  const offset = 16;
+  pointInfoEl.style.left = '0px';
+  pointInfoEl.style.top = '0px';
+  const rect = pointInfoEl.getBoundingClientRect();
+  let x = clientX + offset;
+  let y = clientY + offset;
+  if (x + rect.width + pad > window.innerWidth) x = clientX - rect.width - offset;
+  if (y + rect.height + pad > window.innerHeight) y = clientY - rect.height - offset;
+  pointInfoEl.style.left = `${Math.max(pad, x)}px`;
+  pointInfoEl.style.top = `${Math.max(pad, y)}px`;
+}
+
+function nearestPointAt(clientX, clientY) {
+  if (!bounds || !pointData || pointCount === 0 || canvas.width === 0 || canvas.height === 0) {
+    return null;
+  }
+
+  updateCameraMatrices();
+  multiplyMat4(pickM, projM, viewM);
+
+  const rect = canvas.getBoundingClientRect();
+  const targetX = clientX - rect.left;
+  const targetY = clientY - rect.top;
+  let best = null;
+  let bestD2 = PICK_RADIUS_PX * PICK_RADIUS_PX;
+  let bestDepth = Infinity;
+
+  for (let i = 0, o = 0; i < pointCount; i++, o += 4) {
+    const x = pointData[o];
+    const y = pointData[o + 1];
+    const z = pointData[o + 2];
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+
+    const cx = pickM[0] * x + pickM[4] * y + pickM[8] * z + pickM[12];
+    const cy = pickM[1] * x + pickM[5] * y + pickM[9] * z + pickM[13];
+    const cz = pickM[2] * x + pickM[6] * y + pickM[10] * z + pickM[14];
+    const cw = pickM[3] * x + pickM[7] * y + pickM[11] * z + pickM[15];
+    if (cw <= 0) continue;
+
+    const ndcX = cx / cw;
+    const ndcY = cy / cw;
+    const ndcZ = cz / cw;
+    if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1 || ndcZ < -1 || ndcZ > 1) continue;
+
+    const sx = (ndcX * 0.5 + 0.5) * rect.width;
+    const sy = (0.5 - ndcY * 0.5) * rect.height;
+    const dx = sx - targetX;
+    const dy = sy - targetY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 < bestD2 || (d2 === bestD2 && ndcZ < bestDepth)) {
+      bestD2 = d2;
+      bestDepth = ndcZ;
+      best = { x, y, z, intensity: pointData[o + 3] };
+    }
+  }
+
+  return best;
+}
+
+function showPointInfo(e) {
+  if (!pointInfoEl) return;
+  const p = nearestPointAt(e.clientX, e.clientY);
+  if (p) {
+    pointInfoEl.innerHTML =
+      `x: ${fmtNum(p.x)}<br>` +
+      `y: ${fmtNum(p.y)}<br>` +
+      `z: ${fmtNum(p.z)}<br>` +
+      `intensity: ${fmtNum(p.intensity)}`;
+  } else {
+    pointInfoEl.innerHTML = '<span class="empty">近くに点がありません</span>';
+  }
+  pointInfoEl.hidden = false;
+  positionPointInfo(e.clientX, e.clientY);
+}
+
+function hidePointInfo() {
+  if (pointInfoEl) pointInfoEl.hidden = true;
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 1) {
-    mode = e.button === 2 || e.button === 1 || e.shiftKey ? 'pan' : 'rotate';
+    if (e.button === 2) {
+      mode = 'inspect';
+      inspectPointerId = e.pointerId;
+      canvas.classList.add('inspecting');
+      showPointInfo(e);
+    } else {
+      mode = e.button === 1 || e.shiftKey ? 'pan' : 'rotate';
+      hidePointInfo();
+    }
     last = { x: e.clientX, y: e.clientY };
   } else if (pointers.size === 2) {
+    hidePointInfo();
+    canvas.classList.remove('inspecting');
+    inspectPointerId = null;
     const p = [...pointers.values()];
     pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
     last = { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 };
@@ -441,15 +566,29 @@ canvas.addEventListener('pointermove', (e) => {
   const dx = e.clientX - last.x;
   const dy = e.clientY - last.y;
   last = { x: e.clientX, y: e.clientY };
-  if (mode === 'pan') pan(dx, dy);
-  else rotate(dx, dy);
+  if (mode === 'inspect') {
+    if (e.pointerId === inspectPointerId) showPointInfo(e);
+  } else if (mode === 'pan') {
+    pan(dx, dy);
+  } else {
+    rotate(dx, dy);
+  }
 });
 
 function endPointer(e) {
+  if (e.pointerId === inspectPointerId) {
+    hidePointInfo();
+    canvas.classList.remove('inspecting');
+    inspectPointerId = null;
+  }
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchDist = 0;
   if (pointers.size === 0) { mode = null; last = null; }
-  else { const p = [...pointers.values()][0]; last = { x: p.x, y: p.y }; }
+  else {
+    const p = [...pointers.values()][0];
+    last = { x: p.x, y: p.y };
+    if (mode === 'inspect') mode = 'rotate';
+  }
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
