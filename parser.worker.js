@@ -4,7 +4,7 @@
  *
  * 対応:
  *   - ASCII ヘッダー付き PCD (DATA ascii / binary)
- *   - ヘッダー無しの生バイナリ (点あたりのバイト数を自動推定)
+ *   - ヘッダー無しの生バイナリ (5 float32 / 20 bytes per point 固定)
  *
  * すべてメインスレッドを止めないようワーカー内で処理し、結果は転送 (transfer) で返す。
  */
@@ -36,92 +36,20 @@ function asciiHead(buffer, n) {
 }
 
 /* ----------------------------------------------------------------------------
- * 生バイナリ: 点あたりのバイト数(stride)を推定する。
- *
- * 手掛かり:
- *   - 正しい stride では先頭3つの float (x,y,z) が有限かつ妥当な範囲に収まり、ばらつく。
- *   - LiDAR ダンプは末尾に一定値のパディング列 (intensity=0, flag=-1 等) を持つことが多い。
- *     正しい stride でのみ offset>=12 に「全点で一定」のレーンが現れる。これを強い手掛かりにする。
- *   - 倍数 (40, 60…) も一定レーンを持つため、stride が小さいほど僅かに優遇して基本周期を選ぶ。
+ * 生バイナリ: 5 float32 / 20 bytes per point 固定。
+ * 先頭から x, y, z, intensity を読み、5番目の float は読み飛ばす。
  * -------------------------------------------------------------------------- */
 function parseRaw(buffer) {
   const total = buffer.byteLength;
+  const stride = 5 * Float32Array.BYTES_PER_ELEMENT;
+  if (total === 0 || total % stride !== 0) {
+    throw new Error('点群として解釈できません (5 float / 20 bytes per point ではありません)');
+  }
+
   const dv = new DataView(buffer);
-
-  const candidates = [];
-  for (let s = 12; s <= 64; s += 4) {
-    if (total % s === 0) candidates.push(s);
-  }
-  if (candidates.length === 0) {
-    throw new Error('点群として解釈できません (ファイル長が点サイズで割り切れません)');
-  }
-
-  let best = null;
-  for (const stride of candidates) {
-    const n = total / stride;
-    const sampleN = Math.min(n, 5000);
-    const step = Math.max(1, Math.floor(n / sampleN));
-
-    let finite = 0;
-    let count = 0;
-    const minv = [Infinity, Infinity, Infinity];
-    const maxv = [-Infinity, -Infinity, -Infinity];
-
-    // offset>=12 の各 4byte レーンが一定かどうかを判定するための最初の値
-    const laneOffsets = [];
-    for (let o = 12; o + 4 <= stride; o += 4) laneOffsets.push(o);
-    const laneConst = laneOffsets.map(() => true);
-    const laneFirst = laneOffsets.map(() => null);
-
-    for (let i = 0; i < n; i += step) {
-      const off = i * stride;
-      const x = dv.getFloat32(off, true);
-      const y = dv.getFloat32(off + 4, true);
-      const z = dv.getFloat32(off + 8, true);
-      count++;
-      const ok = (v) => Number.isFinite(v) && Math.abs(v) < 1e6;
-      if (ok(x) && ok(y) && ok(z)) {
-        finite++;
-        const xyz = [x, y, z];
-        for (let k = 0; k < 3; k++) {
-          if (xyz[k] < minv[k]) minv[k] = xyz[k];
-          if (xyz[k] > maxv[k]) maxv[k] = xyz[k];
-        }
-      }
-      for (let l = 0; l < laneOffsets.length; l++) {
-        if (!laneConst[l]) continue;
-        const bits = dv.getUint32(off + laneOffsets[l], true);
-        if (laneFirst[l] === null) laneFirst[l] = bits;
-        else if (laneFirst[l] !== bits) laneConst[l] = false;
-      }
-    }
-
-    const finiteFrac = finite / count;
-    const varies =
-      maxv[0] - minv[0] > 1e-4 &&
-      maxv[1] - minv[1] > 1e-4 &&
-      maxv[2] - minv[2] > 1e-9; // z はほぼ平面のこともあるので緩く
-    const hasConstLane = laneConst.some((v) => v);
-
-    if (finiteFrac < 0.9 || !varies) continue;
-
-    // 一定パディング列を持つ stride を強く優遇、同条件なら小さい stride を優遇。
-    const score = (hasConstLane ? 1000 : 0) + finiteFrac - stride * 0.01;
-    if (!best || score > best.score) {
-      best = { stride, score, n, hasConstLane };
-    }
-  }
-
-  if (!best) {
-    // フォールバック: 先頭3 float がもっとも素直な最小 stride
-    best = { stride: candidates[0], n: total / candidates[0], hasConstLane: false };
-  }
-
-  const stride = best.stride;
-  const n = best.n;
-  const hasIntensity = stride >= 16; // offset 12 を強度とみなす (float32, ベストエフォート)
-  return buildFromBinary(dv, n, stride, 0, 4, 8, hasIntensity ? 12 : -1, {
-    format: `生バイナリ · ${stride} byte/点`,
+  const n = total / stride;
+  return buildFromBinary(dv, n, stride, 0, 4, 8, 12, {
+    format: '生バイナリ · 5 float / 20 byte/点',
   });
 }
 
